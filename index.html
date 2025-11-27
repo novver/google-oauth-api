@@ -1,0 +1,128 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset='utf-8' />
+  <title>OAuth</title>
+</head>
+<body>
+  <button id='btnAuth'>Authorize</button>
+  <script>
+
+    const uri = window.location;
+    const redirectUri = uri.origin;
+    const clientID = 'XXXXX.apps.googleusercontent.com';
+    const clientSecret = 'XXXXX';
+    const scope = 'XXXXX';
+
+    const btnAuth = document.getElementById('btnAuth');
+
+    btnAuth.addEventListener('click', () => {
+      const params = new URLSearchParams({
+        client_id: clientID,
+        response_type: 'code',
+        scope: scope,
+        redirect_uri: redirectUri,
+        access_type: 'offline',
+        prompt: 'consent'
+      });
+      const login = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
+      uri.href = login;
+    });
+
+    function loadToken() {
+      const store = localStorage.getItem('oauth_tokens');
+      const data = store ? JSON.parse(store) : null;
+      return data;
+    }
+
+    function saveToken(data) {
+
+      if (typeof data.refresh_token == 'undefined') {
+        const store = loadToken();
+        if (store) {
+          data['refresh_token'] = store.refresh_token;
+        }
+      }
+
+      data['expires_at'] = Date.now() + (data.expires_in * 1000 - 60000);
+      localStorage.setItem('oauth_tokens', JSON.stringify(data));
+      console.log(data);
+    }
+
+    async function updateToken(refreshToken) {
+
+      const body = new URLSearchParams({
+        client_id: clientID,
+        client_secret: clientSecret,
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+      });
+
+      const resp = await fetch("https://oauth2.googleapis.com/token", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      });
+
+      if (!resp.ok) {
+        const error = await resp.json();
+        console.log(error);
+        return false;
+      }
+
+      const data = await resp.json();
+
+      saveToken(data);
+
+      return data;
+    }
+
+    async function getAccessToken() {
+      const store = loadToken();
+      if (!store) return false;
+      if (Date.now() > store.expires_at) {
+        const data = await updateToken(store.refresh_token);
+        return data.access_token;
+      }
+      return store.access_token;
+    }
+
+    async function generateToken() {
+
+      var searchUri = uri.search.substring(1);
+      var queryUri = searchUri ? JSON.parse('{"' + decodeURIComponent(searchUri).replace(/"/g, '\\"').replace(/&/g, '","').replace(/=/g, '":"') + '"}') : {};
+
+      if (queryUri.code && queryUri.scope) {
+
+        const body = new URLSearchParams({
+          client_id: clientID,
+          client_secret: clientSecret,
+          grant_type: 'authorization_code',
+          code: queryUri.code,
+          redirect_uri: redirectUri,
+        });
+
+        const resp = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body.toString()
+        });
+
+        const data = await resp.json();
+
+        if (resp.ok) {
+          saveToken(data);
+        } else {
+          console.log(data);
+        }
+
+        history.replaceState({}, document.title, redirectUri);
+
+      }
+    }
+
+    generateToken();
+
+  </script>
+</body>
+</html>
